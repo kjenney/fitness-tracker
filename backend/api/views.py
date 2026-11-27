@@ -1,7 +1,13 @@
+import io
+import json
+import os
+import tempfile
 from datetime import date, timedelta
 
 from django.conf import settings
+from django.core.management import call_command
 from django.db.models import F, Sum
+from django.http import HttpResponse
 from rest_framework import viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -141,5 +147,95 @@ class SummaryView(APIView):
                     "distinct_days": distinct_days,
                     "volume_lbs": round(volume),
                 },
+            }
+        )
+
+
+class ExportView(APIView):
+    """Export all data as a JSON fixture (Django ``dumpdata`` format).
+
+    Lossless: includes exercises, routines (+routine exercises), workouts,
+    food, and body comp. Round-trips with ``ImportView`` and with the
+    ``backup/restore.sh`` scripts, which use the same format.
+    """
+
+    def get(self, request):
+        fd, path = tempfile.mkstemp(suffix=".json", prefix="fit-export-")
+        try:
+            call_command(
+                "dumpdata",
+                "api.exercise",
+                "api.routine",
+                "api.routineexercise",
+                "api.workoutset",
+                "api.foodentry",
+                "api.bodycomp",
+                indent=2,
+                output=path,
+            )
+            with open(path, "r") as fh:
+                body = fh.read()
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        stamp = date.today().strftime("%Y%m%d-%H%M%S")
+        response = HttpResponse(body, content_type="application/json")
+        response["Content-Disposition"] = f'attachment; filename="fitness-{stamp}.json"'
+        return response
+
+
+class ImportView(APIView):
+    """Import a JSON fixture (same format as ``ExportView``).
+
+    Uses Django ``loaddata``: rows whose primary key already exist are
+    *replaced* (overlapping data points), and new rows are added.
+    Accepts the fixture either as a JSON body (``{"fixture": [...]}`` or a
+    bare list) or as a raw JSON array body.
+    """
+
+    def post(self, request):
+        payload = request.data
+
+        # Accept a bare list, or an object wrapping the fixture list.
+        if isinstance(payload, dict):
+            fixture = payload.get("fixture", payload)
+        else:
+            fixture = payload
+
+        # Serialize to a temp file for ``loaddata``.
+        if not isinstance(fixture, list):
+            return Response(
+                {"error": "Expected a JSON fixture (list of objects) or {\"fixture\": [...]}"},
+                status=400,
+            )
+
+        fd, path = tempfile.mkstemp(suffix=".json", prefix="fit-import-")
+        try:
+            with os.fdopen(fd, "w") as fh:
+                json.dump(fixture, fh)
+            out = io.StringIO()
+            call_command("loaddata", path, stdout=out, ignorenonexistent=False)
+        except Exception as exc:  # noqa: BLE001 - surface a clean 400 to the client
+            return Response({"error": f"Import failed: {exc}"}, status=400)
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+        counts = {
+            "exercises": Exercise.objects.count(),
+            "routines": Routine.objects.count(),
+            "workouts": WorkoutSet.objects.count(),
+            "food": FoodEntry.objects.count(),
+            "bodycomp": BodyComp.objects.count(),
+        }
+        return Response(
+            {
+                "imported": out.getvalue().strip(),
+                "counts": counts,
+                "message": "Import complete. Overlapping entries (same ID) were replaced.",
             }
         )

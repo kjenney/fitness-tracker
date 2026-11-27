@@ -43,6 +43,17 @@ export const api = {
     remove: (id) => req(`/routines/${id}/`, { method: 'DELETE' }),
   },
   workoutsToRoutine: (data) => req('/workouts/to-routine/', { method: 'POST', body: JSON.stringify(data) }),
+  importExport: {
+    // Export returns raw JSON (a fixture), so fetch directly and hand back a Blob.
+    export: async () => {
+      const res = await fetch(BASE + '/import-export/export/', { headers: { 'Accept': 'application/json' } })
+      if (!res.ok) throw new Error(`Export failed: HTTP ${res.status}`)
+      const m = (res.headers.get('Content-Disposition') || '').match(/filename="?([^"]+)"?/i)
+      const filename = (m && m[1]) || 'fitness-export.json'
+      return { blob: await res.blob(), filename }
+    },
+    import: (fixture) => req('/import-export/import/', { method: 'POST', body: JSON.stringify(fixture) }),
+  },
 }
 
 export const todayStr = () => new Date().toISOString().slice(0, 10)

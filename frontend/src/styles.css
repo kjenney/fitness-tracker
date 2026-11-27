@@ -147,6 +147,31 @@ h2 { font-size: 1.25rem; margin-bottom: 1rem; }
 .workout-date-row button:hover { background: rgba(99, 102, 241, 0.1); }
 
 /* Modal */
+.data-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.data-action { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; }
+.data-action h3 { font-size: 1rem; margin-bottom: 0.5rem; }
+.data-action .muted { display: block; margin-bottom: 1rem; }
+.data-action button, .data-action input[type="file"] {
+  width: 100%;
+  padding: 0.55rem 1rem;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+.data-action button:hover { background: var(--accent-hover); }
+.data-action button:disabled { opacity: 0.6; cursor: default; }
+.data-action input[type="file"] { background: var(--bg); border: 1px solid var(--border); color: var(--text); }
+.data-action input[type="file"]::file-selector-button {
+  padding: 0.4rem 0.9rem; margin-right: 0.75rem;
+  background: var(--accent); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: 500;
+}
+.data-status { margin-top: 1rem; padding: 0.75rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; font-size: 0.9rem; }
+@media (max-width: 640px) { .data-actions { grid-template-columns: 1fr; } }
+
 .modal {
   background: var(--surface);
   border: 1px solid var(--border);

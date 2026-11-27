@@ -1,8 +1,9 @@
+import json
 from datetime import date, timedelta
 
 from rest_framework.test import APITestCase
 
-from .models import Exercise, WorkoutSet
+from .models import BodyComp, Exercise, FoodEntry, Routine, RoutineExercise, WorkoutSet
 
 
 class ExerciseCrudTests(APITestCase):
@@ -79,3 +80,94 @@ class WorkoutListTests(APITestCase):
         res = self.client.get("/api/workouts/", {"date": "not-a-date"})
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), [])
+
+
+class ExportImportTests(APITestCase):
+    def setUp(self):
+        # A small, deterministic dataset covering every exported model.
+        self.ex = Exercise.objects.create(name="Bench press", url="https://exrx.com/db/1")
+        self.routine = Routine.objects.create(name="Day 1")
+        RoutineExercise.objects.create(routine=self.routine, exercise=self.ex, weight=135, reps=8, sets=4)
+        self.workout = WorkoutSet.objects.create(date=date.today(), exercise="Bench press", weight=135, reps=8, sets=4)
+        self.food = FoodEntry.objects.create(date=date.today(), name="Chicken", calories=500, protein_g=50, meal_slot="lunch")
+        self.bcomp = BodyComp.objects.create(date=date.today(), weight_lb=230.0, body_fat_pct=44.0)
+
+    def _export(self):
+        res = self.client.get("/api/import-export/export/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res["Content-Type"], "application/json")
+        self.assertIn("attachment", res["Content-Disposition"])
+        return json.loads(res.content)
+
+    def test_export_returns_fixture_covering_all_models(self):
+        fixture = self._export()
+        self.assertIsInstance(fixture, list)
+        models = {obj["model"] for obj in fixture}
+        for expected in (
+            "api.exercise",
+            "api.routine",
+            "api.routineexercise",
+            "api.workoutset",
+            "api.foodentry",
+            "api.bodycomp",
+        ):
+            self.assertIn(expected, models)
+
+    def test_export_round_trips_into_fresh_db(self):
+        fixture = self._export()
+        # Wipe (children before PROTECT parents), then re-import into the
+        # (now empty) DB.
+        RoutineExercise.objects.all().delete()
+        Routine.objects.all().delete()
+        WorkoutSet.objects.all().delete()
+        FoodEntry.objects.all().delete()
+        BodyComp.objects.all().delete()
+        Exercise.objects.all().delete()
+        res = self.client.post("/api/import-export/import/", fixture, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(Exercise.objects.count(), 1)
+        self.assertEqual(Routine.objects.count(), 1)
+        self.assertEqual(RoutineExercise.objects.count(), 1)
+        self.assertEqual(WorkoutSet.objects.count(), 1)
+        self.assertEqual(FoodEntry.objects.count(), 1)
+        self.assertEqual(BodyComp.objects.count(), 1)
+        self.assertEqual(WorkoutSet.objects.first().exercise, "Bench press")
+
+    def test_import_replaces_overlapping_data_points(self):
+        # Modify the existing workout, then export. The export carries the
+        # new values; re-importing must REPLACE the row (same pk), not dup.
+        self.workout.weight = 185
+        self.workout.notes = "PR"
+        self.workout.save()
+        fixture = self._export()
+        # Reset the DB row to a DIFFERENT value, then import the fixture.
+        self.workout.weight = 99
+        self.workout.notes = ""
+        self.workout.save()
+        res = self.client.post("/api/import-export/import/", fixture, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(WorkoutSet.objects.count(), 1)  # replaced, not duplicated
+        self.assertEqual(WorkoutSet.objects.first().weight, 185)  # import wins
+        self.assertEqual(WorkoutSet.objects.first().notes, "PR")
+
+    def test_import_adds_new_rows_and_keeps_existing(self):
+        # A fixture that has an exercise id we DON'T have locally must be
+        # added alongside existing rows.
+        fixture = self._export()
+        fixture.append(
+            {
+                "model": "api.exercise",
+                "pk": 999,
+                "fields": {"name": "New exercise", "url": ""},
+            }
+        )
+        res = self.client.post("/api/import-export/import/", fixture, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(Exercise.objects.count(), 2)
+        self.assertTrue(Exercise.objects.filter(name="New exercise").exists())
+        self.assertTrue(Exercise.objects.filter(name="Bench press").exists())
+
+    def test_import_rejects_non_fixture(self):
+        res = self.client.post("/api/import-export/import/", {"foo": "bar"}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("error", res.json())

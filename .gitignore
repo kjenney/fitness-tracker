@@ -5,4 +5,6 @@ __pycache__/
 db.sqlite3
 dist/
 .env
+# data/ (SQLite DB + backups)
 data/
+backup/

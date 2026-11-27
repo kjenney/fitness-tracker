@@ -1,7 +1,17 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from .views import BodyCompViewSet, ExerciseViewSet, FoodViewSet, RoutineViewSet, SummaryView, WorkoutToRoutineView, WorkoutViewSet
+from .views import (
+    BodyCompViewSet,
+    ExerciseViewSet,
+    ExportView,
+    FoodViewSet,
+    ImportView,
+    RoutineViewSet,
+    SummaryView,
+    WorkoutToRoutineView,
+    WorkoutViewSet,
+)
 
 router = DefaultRouter()
 router.register("exercises", ExerciseViewSet, basename="exercise")
@@ -13,4 +23,6 @@ router.register("routines", RoutineViewSet, basename="routine")
 urlpatterns = [
     path("summary/", SummaryView.as_view(), name="summary"),
     path("workouts/to-routine/", WorkoutToRoutineView.as_view(), name="workouts-to-routine"),
+    path("import-export/export/", ExportView.as_view(), name="data-export"),
+    path("import-export/import/", ImportView.as_view(), name="data-import"),
 ] + router.urls

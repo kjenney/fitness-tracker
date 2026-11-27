@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { api, todayStr, fmtDate } from './api.js'
 
 export default function App() {
@@ -22,6 +22,7 @@ export default function App() {
           <button className={tab === 'food' ? 'active' : ''} onClick={() => setTab('food')}>Food</button>
           <button className={tab === 'bodycomp' ? 'active' : ''} onClick={() => setTab('bodycomp')}>Body Comp</button>
           <button className={tab === 'routines' ? 'active' : ''} onClick={() => setTab('routines')}>Routines</button>
+          <button className={tab === 'data' ? 'active' : ''} onClick={() => setTab('data')}>Data</button>
         </nav>
       </header>
       {error && <div className="error">{error} <button onClick={() => setError('')}>×</button></div>}
@@ -31,6 +32,7 @@ export default function App() {
         {tab === 'food' && <FoodTab summary={summary} onChanged={refresh} />}
         {tab === 'bodycomp' && <BodyCompTab />}
         {tab === 'routines' && <RoutinesTab />}
+        {tab === 'data' && <DataTab onChanged={refresh} />}
       </main>
     </div>
   )
@@ -529,6 +531,87 @@ function RoutinesTab() {
           {routines.length === 0 && <tr><td colSpan="3" className="muted">No routines yet</td></tr>}
         </tbody>
       </table>
+    </div>
+  )
+}
+
+/* ─── Data Tab (Import / Export) ─── */
+function DataTab({ onChanged }) {
+  const [status, setStatus] = useState('')
+  const [busy, setBusy] = useState(false)
+  const fileRef = useRef(null)
+
+  const doExport = async () => {
+    setBusy(true)
+    try {
+      const { blob, filename } = await api.importExport.export()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      setStatus('Export complete — file downloaded.')
+    } catch (e) {
+      setStatus('Export failed: ' + e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doImport = (file) => {
+    if (!file) return
+    setBusy(true)
+    const reader = new FileReader()
+    reader.onload = () => {
+      let fixture
+      try {
+        fixture = JSON.parse(reader.result)
+      } catch {
+        setBusy(false)
+        setStatus('Import failed: file is not valid JSON.')
+        return
+      }
+      api.importExport.import(fixture)
+        .then((res) => {
+          const c = res.counts || {}
+          setStatus(
+            `Import complete. Now: ${c.exercises ?? 0} exercises, ${c.workouts ?? 0} workouts, ` +
+            `${c.food ?? 0} food, ${c.bodycomp ?? 0} body comp, ${c.routines ?? 0} routines. ` +
+            'Overlapping entries (same ID) were replaced.'
+          )
+          if (onChanged) onChanged()
+        })
+        .catch((e) => setStatus('Import failed: ' + e.message))
+        .finally(() => { setBusy(false); if (fileRef.current) fileRef.current.value = '' })
+    }
+    reader.onerror = () => { setBusy(false); setStatus('Import failed: could not read file.') }
+    reader.readAsText(file)
+  }
+
+  return (
+    <div>
+      <h2>Data</h2>
+      <p className="muted" style={{ marginBottom: '1rem' }}>
+        Back up or restore all of your data. Exports are a lossless JSON file
+        you can keep offline or move to another machine. Importing a file
+        replaces any entries that already exist (matched by ID) and adds new ones.
+      </p>
+      <div className="data-actions">
+        <div className="data-action">
+          <h3>Export</h3>
+          <p className="muted">Download everything (exercises, routines, workouts, food, body comp) as a JSON file.</p>
+          <button disabled={busy} onClick={doExport}>{busy ? 'Working…' : 'Export all data'}</button>
+        </div>
+        <div className="data-action">
+          <h3>Import</h3>
+          <p className="muted">Choose a JSON export file. Existing entries with the same ID are overwritten; new ones are added.</p>
+          <input ref={fileRef} type="file" accept=".json,application/json" onChange={(e) => doImport(e.target.files?.[0])} />
+        </div>
+      </div>
+      {status && <div className="data-status">{status}</div>}
     </div>
   )
 }

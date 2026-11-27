@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -31,7 +32,9 @@ ROOT_URLCONF = "fitness_tracker.urls"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+        # FITNESS_DB_PATH is set in docker-compose (bind-mounted ./data);
+        # falls back to the local dev DB for non-Docker runs.
+        "NAME": os.environ.get("FITNESS_DB_PATH", str(BASE_DIR / "db.sqlite3")),
     }
 }
 
