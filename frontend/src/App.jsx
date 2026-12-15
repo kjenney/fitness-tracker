@@ -91,17 +91,42 @@ function Dashboard({ summary }) {
 /* ─── Workout Tab ─── */
 function WorkoutTab({ onChanged, setTab }) {
   const [exercises, setExercises] = useState([])
+  const [routines, setRoutines] = useState([])
   const [entries, setEntries] = useState([])
   const [form, setForm] = useState({ date: todayStr(), exercise: '', weight: '', reps: '', sets: '1', notes: '' })
   const [editing, setEditing] = useState(null) // { id, data } of the row being edited, or null
+  const [populateMsg, setPopulateMsg] = useState('')
 
   useEffect(() => {
     api.exercises().then(setExercises).catch(() => {})
+    api.routines.list().then(setRoutines).catch(() => {})
     loadEntries()
   }, [form.date])
 
   const loadEntries = () => {
     api.workouts.list(form.date).then(setEntries).catch(() => setEntries([]))
+  }
+
+  const handlePopulateRoutine = (e) => {
+    const id = e.target.value
+    setPopulateMsg('')
+    if (!id) return
+    api.routines.populate(id, form.date).then(res => {
+      const n = res.created.length
+      const s = res.skipped.length
+      if (n === 0 && s === 0) {
+        setPopulateMsg(`"${res.routine}" has no exercises yet — add some on the Routines tab.`)
+      } else if (n === 0) {
+        setPopulateMsg(`Everything in "${res.routine}" is already logged for ${fmtDate(res.date)}.`)
+      } else {
+        setPopulateMsg(
+          `Added ${n} exercise${n === 1 ? '' : 's'} from "${res.routine}"` +
+          (s ? ` · skipped ${s} already logged` : '') + '.'
+        )
+      }
+      loadEntries()
+      onChanged()
+    }).catch(err => setPopulateMsg('Failed to populate: ' + err.message))
   }
 
   const submit = (e) => {
@@ -181,9 +206,19 @@ function WorkoutTab({ onChanged, setTab }) {
       <h2>Log a Set</h2>
       <form className="form" onSubmit={submit}>
         <div className="workout-date-row">
-          <input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
+          <input type="date" value={form.date} onChange={e => { setPopulateMsg(''); setForm({ ...form, date: e.target.value }) }} />
+          <select
+            value=""
+            onChange={handlePopulateRoutine}
+            title="Populate this day's log from a routine"
+            disabled={routines.length === 0}
+          >
+            <option value="">{routines.length === 0 ? 'Start from routine… (none yet)' : 'Start from routine…'}</option>
+            {routines.map(r => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
+          </select>
           <button type="button" onClick={handleCreateRoutine}>Create Routine</button>
         </div>
+        {populateMsg && <p className="muted" style={{ width: '100%' }}>{populateMsg}</p>}
         <select value={form.exercise} onChange={e => setForm({ ...form, exercise: e.target.value })} required>
           <option value="">Select exercise…</option>
           {exercises.map(ex => <option key={ex.id} value={ex.name}>{ex.name}</option>)}

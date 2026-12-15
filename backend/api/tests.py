@@ -171,3 +171,123 @@ class ExportImportTests(APITestCase):
         res = self.client.post("/api/import-export/import/", {"foo": "bar"}, format="json")
         self.assertEqual(res.status_code, 400)
         self.assertIn("error", res.json())
+
+
+class RoutinePopulateTests(APITestCase):
+    def setUp(self):
+        self.today = date.today()
+        self.bench = Exercise.objects.create(name="Bench press")
+        self.squat = Exercise.objects.create(name="Squat")
+        self.routine = Routine.objects.create(name="Push Day")
+        RoutineExercise.objects.create(routine=self.routine, exercise=self.bench, weight=135, reps=8, sets=3, notes="warm up")
+        RoutineExercise.objects.create(routine=self.routine, exercise=self.squat, weight=225, reps=5, sets=5)
+
+    def _populate(self, routine_id, **body):
+        return self.client.post(f"/api/routines/{routine_id}/populate/", body or {}, format="json")
+
+    def test_populate_creates_entries_with_routine_defaults(self):
+        res = self._populate(self.routine.id, date=self.today.isoformat())
+        self.assertEqual(res.status_code, 201)
+        data = res.json()
+        self.assertEqual(data["date"], self.today.isoformat())
+        self.assertEqual(len(data["created"]), 2)
+        self.assertEqual(data["skipped"], [])
+
+        entries = WorkoutSet.objects.filter(date=self.today)
+        self.assertEqual(entries.count(), 2)
+        bench = entries.get(exercise="Bench press")
+        self.assertEqual(bench.weight, 135)
+        self.assertEqual(bench.reps, 8)
+        self.assertEqual(bench.sets, 3)
+        self.assertEqual(bench.notes, "warm up")
+        squat = entries.get(exercise="Squat")
+        self.assertEqual(squat.weight, 225)
+        self.assertEqual(squat.sets, 5)
+
+    def test_populate_defaults_to_today(self):
+        res = self._populate(self.routine.id)
+        self.assertEqual(res.status_code, 201)
+        self.assertTrue(WorkoutSet.objects.filter(date=self.today).exists())
+
+    def test_populate_skips_exercises_already_logged_that_day(self):
+        WorkoutSet.objects.create(date=self.today, exercise="Bench press", weight=185, reps=5, sets=1)
+        res = self._populate(self.routine.id, date=self.today.isoformat())
+        self.assertEqual(res.status_code, 201)
+        data = res.json()
+        self.assertEqual(data["skipped"], ["Bench press"])
+        self.assertEqual([e["exercise"] for e in data["created"]], ["Squat"])
+        # The existing entry is untouched; no duplicate Bench press row.
+        self.assertEqual(WorkoutSet.objects.filter(date=self.today, exercise="Bench press").count(), 1)
+        self.assertEqual(WorkoutSet.objects.filter(date=self.today, exercise="Bench press").first().weight, 185)
+
+    def test_populate_is_idempotent(self):
+        first = self._populate(self.routine.id, date=self.today.isoformat())
+        self.assertEqual(len(first.json()["created"]), 2)
+        second = self._populate(self.routine.id, date=self.today.isoformat())
+        self.assertEqual(second.json()["created"], [])
+        self.assertEqual(sorted(second.json()["skipped"]), ["Bench press", "Squat"])
+        self.assertEqual(WorkoutSet.objects.filter(date=self.today).count(), 2)
+
+    def test_populate_empty_routine_creates_nothing(self):
+        empty = Routine.objects.create(name="Empty")
+        res = self._populate(empty.id, date=self.today.isoformat())
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.json()["created"], [])
+        self.assertEqual(WorkoutSet.objects.count(), 0)
+
+    def test_populate_invalid_date_rejected(self):
+        res = self._populate(self.routine.id, date="not-a-date")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("error", res.json())
+
+    def test_populate_missing_routine_404(self):
+        res = self._populate(9999, date=self.today.isoformat())
+        self.assertEqual(res.status_code, 404)
+
+
+class WorkoutToRoutineTests(APITestCase):
+    def setUp(self):
+        self.today = date.today()
+        WorkoutSet.objects.create(date=self.today, exercise="Bench press", weight=135, reps=8, sets=3, notes="felt good")
+        WorkoutSet.objects.create(date=self.today, exercise="Bench press", weight=145, reps=5, sets=1)
+        WorkoutSet.objects.create(date=self.today, exercise="Squat", weight=225, reps=5, sets=5)
+
+    def test_creates_routine_with_exercise_links(self):
+        res = self.client.post(
+            "/api/workouts/to-routine/", {"name": "Day 1", "date": self.today.isoformat()}, format="json"
+        )
+        self.assertEqual(res.status_code, 201)
+        routine = Routine.objects.get(name="Day 1")
+        exercises = {rex.exercise.name: rex for rex in routine.exercises.select_related("exercise")}
+        self.assertEqual(set(exercises), {"Bench press", "Squat"})
+        # Most recent set wins as the default (Bench press: 145x5x1, no notes).
+        bench = exercises["Bench press"]
+        self.assertEqual(bench.weight, 145)
+        self.assertEqual(bench.reps, 5)
+        self.assertEqual(bench.sets, 1)
+        self.assertEqual(bench.notes, "")
+
+    def test_creates_missing_exercise_rows(self):
+        # "Bench press"/"Squat" are free-text log entries; the Exercise
+        # library is empty, so the endpoint must create the rows.
+        self.assertEqual(Exercise.objects.count(), 0)
+        res = self.client.post(
+            "/api/workouts/to-routine/", {"name": "Day 1", "date": self.today.isoformat()}, format="json"
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(Exercise.objects.count(), 2)
+
+    def test_duplicate_name_rejected(self):
+        Routine.objects.create(name="Day 1")
+        res = self.client.post(
+            "/api/workouts/to-routine/", {"name": "Day 1", "date": self.today.isoformat()}, format="json"
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("error", res.json())
+
+    def test_no_workouts_for_date_404(self):
+        res = self.client.post(
+            "/api/workouts/to-routine/", {"name": "Day 1", "date": "2020-01-01"}, format="json"
+        )
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(Routine.objects.count(), 0)

@@ -7,6 +7,7 @@ from .views import (
     ExportView,
     FoodViewSet,
     ImportView,
+    RoutinePopulateView,
     RoutineViewSet,
     SummaryView,
     WorkoutToRoutineView,
@@ -23,6 +24,7 @@ router.register("routines", RoutineViewSet, basename="routine")
 urlpatterns = [
     path("summary/", SummaryView.as_view(), name="summary"),
     path("workouts/to-routine/", WorkoutToRoutineView.as_view(), name="workouts-to-routine"),
+    path("routines/<int:pk>/populate/", RoutinePopulateView.as_view(), name="routine-populate"),
     path("import-export/export/", ExportView.as_view(), name="data-export"),
     path("import-export/import/", ImportView.as_view(), name="data-import"),
 ] + router.urls

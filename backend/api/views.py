@@ -6,8 +6,10 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.core.management import call_command
+from django.db import transaction
 from django.db.models import F, Sum
 from django.http import HttpResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -16,7 +18,7 @@ from .models import BodyComp, Exercise, FoodEntry, Routine, RoutineExercise, Wor
 from .serializers import BodyCompSerializer, ExerciseSerializer, FoodSerializer, RoutineSerializer, WorkoutSerializer
 
 
-class ExerciseViewSet(viewsets.ReadOnlyModelViewSet):
+class ExerciseViewSet(viewsets.ModelViewSet):
     queryset = Exercise.objects.all()
     serializer_class = ExerciseSerializer
 
@@ -61,37 +63,49 @@ class WorkoutToRoutineView(APIView):
 
     def post(self, request):
         name = request.data.get('name')
-        date = request.data.get('date')
+        day = request.data.get('date')
 
-        if not name or not date:
+        if not name or not day:
             return Response(
                 {'error': 'name and date are required'},
                 status=400
             )
 
+        if Routine.objects.filter(name=name).exists():
+            return Response(
+                {'error': f'A routine named "{name}" already exists'},
+                status=400
+            )
+
         # Get unique exercises for the date
-        workout_sets = WorkoutSet.objects.filter(date=date).exclude(exercise='').order_by('exercise')
+        workout_sets = WorkoutSet.objects.filter(date=day).exclude(exercise='').order_by('exercise')
         if not workout_sets.exists():
             return Response(
                 {'error': 'No workouts found for this date'},
                 status=404
             )
 
-        # Create routine
-        routine = Routine.objects.create(name=name)
+        # Create routine + its exercises atomically, so a failure part-way
+        # through doesn't leave an empty routine behind.
+        with transaction.atomic():
+            routine = Routine.objects.create(name=name)
 
-        # Add exercises to routine with their logged defaults
-        exercises_added = set()
-        for ws in workout_sets:
-            if ws.exercise not in exercises_added:
+            # Add exercises to routine with their logged defaults
+            exercises_added = set()
+            for ws in workout_sets:
+                if ws.exercise in exercises_added:
+                    continue
                 exercises_added.add(ws.exercise)
                 # Find all sets for this exercise on this date
                 all_sets = workout_sets.filter(exercise=ws.exercise)
                 # Use the most recent set's values as defaults
-                latest = all_sets.first()
+                latest = all_sets.order_by("-created_at").first()
+                # WorkoutSet.exercise is a free-text name; RoutineExercise
+                # needs an Exercise row — resolve or create it by name.
+                exercise_obj, _ = Exercise.objects.get_or_create(name=ws.exercise)
                 RoutineExercise.objects.create(
                     routine=routine,
-                    exercise=latest.exercise,
+                    exercise=exercise_obj,
                     weight=latest.weight,
                     reps=latest.reps,
                     sets=latest.sets,
@@ -100,6 +114,58 @@ class WorkoutToRoutineView(APIView):
 
         serializer = RoutineSerializer(routine)
         return Response(serializer.data, status=201)
+
+
+class RoutinePopulateView(APIView):
+    """Populate a day's workout log from a routine's exercises.
+
+    POST /api/routines/<pk>/populate/  body: {"date": "YYYY-MM-DD"} (optional,
+    defaults to today). Creates one WorkoutSet per routine exercise using the
+    routine's default weight/reps/sets/notes. Exercises that already have a
+    log entry on the target date are skipped (so populating twice doesn't
+    duplicate). Returns the created entries and the skipped exercise names.
+    """
+
+    def post(self, request, pk):
+        routine = get_object_or_404(Routine, pk=pk)
+
+        day_param = request.data.get('date') or date.today().isoformat()
+        try:
+            day = date.fromisoformat(day_param)
+        except (ValueError, TypeError):
+            return Response({'error': 'date must be in YYYY-MM-DD format'}, status=400)
+
+        existing = set(
+            WorkoutSet.objects.filter(date=day).values_list('exercise', flat=True)
+        )
+
+        created = []
+        skipped = []
+        with transaction.atomic():
+            for rex in routine.exercises.select_related('exercise'):
+                if rex.exercise.name in existing:
+                    skipped.append(rex.exercise.name)
+                    continue
+                ws = WorkoutSet.objects.create(
+                    date=day,
+                    exercise=rex.exercise.name,
+                    weight=rex.weight,
+                    reps=rex.reps,
+                    sets=rex.sets,
+                    notes=rex.notes,
+                )
+                existing.add(ws.exercise)  # guard against dupes within one routine
+                created.append(WorkoutSerializer(ws).data)
+
+        return Response(
+            {
+                'routine': routine.name,
+                'date': day.isoformat(),
+                'created': created,
+                'skipped': skipped,
+            },
+            status=201,
+        )
 
 
 class SummaryView(APIView):

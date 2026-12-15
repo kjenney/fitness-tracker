@@ -41,6 +41,8 @@ export const api = {
     create: (data) => req('/routines/', { method: 'POST', body: JSON.stringify(data) }),
     update: (id, data) => req(`/routines/${id}/`, { method: 'PATCH', body: JSON.stringify(data) }),
     remove: (id) => req(`/routines/${id}/`, { method: 'DELETE' }),
+    // Seed a day's workout log with the routine's exercises (defaults to today).
+    populate: (id, day) => req(`/routines/${id}/populate/`, { method: 'POST', body: JSON.stringify({ date: day }) }),
   },
   workoutsToRoutine: (data) => req('/workouts/to-routine/', { method: 'POST', body: JSON.stringify(data) }),
   importExport: {
