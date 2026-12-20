@@ -2,9 +2,13 @@ name: Android Build
 
 # Builds the debug APK, but only on pushes to main (i.e. when PRs land).
 # PRs themselves are covered by tests.yml (unit tests only).
+# Also creates a semantic version tag and GitHub release for each push to main.
 on:
   push:
     branches: [main]
+
+permissions:
+  contents: write
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -19,6 +23,9 @@ jobs:
         working-directory: android
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Need full history for tags
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -40,3 +47,99 @@ jobs:
         with:
           name: app-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Determine next version
+        id: version
+        run: |
+          cd $GITHUB_WORKSPACE
+          # Fetch all tags
+          git fetch --tags
+          
+          # Get the latest semver tag (v*.*.*)
+          latest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
+          
+          if [ -z "$latest" ]; then
+            # No semver tags exist, start with v1.0.0
+            next="v1.0.0"
+          else
+            # Bump patch version
+            major=$(echo "$latest" | sed 's/v\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\)/\1/')
+            minor=$(echo "$latest" | sed 's/v\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\)/\2/')
+            patch=$(echo "$latest" | sed 's/v\([0-9]*\)\.\([0-9]*\)\.\([0-9]*\)/\3/')
+            next="v${major}.${minor}.$((patch + 1))"
+          fi
+          
+          echo "version=$next" >> $GITHUB_OUTPUT
+          echo "Next version: $next"
+
+      - name: Create and push tag
+        run: |
+          cd $GITHUB_WORKSPACE
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "${{ steps.version.outputs.version }}" -m "Release ${{ steps.version.outputs.version }}"
+          git push origin "${{ steps.version.outputs.version }}"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd $GITHUB_WORKSPACE
+          
+          # Get commit information
+          commit_sha=$(git rev-parse HEAD)
+          commit_msg=$(git log -1 --format='%s')
+          commit_body=$(git log -1 --format='%b')
+          commit_author=$(git log -1 --format='%an')
+          commit_date=$(git log -1 --format='%aI')
+          version="${{ steps.version.outputs.version }}"
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          
+          # Build release body
+          release_body="## Release ${version}
+
+          ### Commit Information
+          - **SHA**: \`${commit_sha}\`
+          - **Author**: ${commit_author}
+          - **Date**: ${commit_date}
+          - **Message**: ${commit_msg}
+
+          ${commit_body}
+
+          ### Android Build
+          [View workflow run](${run_url})
+
+          ### APK Download
+          The debug APK is attached to this release as \`app-debug.apk\`."
+          
+          # Create the release using jq for proper JSON escaping
+          release_json=$(jq -n \
+            --arg tag "$version" \
+            --arg name "$version" \
+            --arg body "$release_body" \
+            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}')
+          
+          response=$(curl -s -X POST \
+            -H "Authorization: token $GH_TOKEN" \
+            -H "Content-Type: application/json" \
+            https://api.github.com/repos/${{ github.repository }}/releases \
+            -d "$release_json")
+          
+          # Extract release ID
+          release_id=$(echo "$response" | jq -r '.id')
+          
+          if [ "$release_id" == "null" ] || [ -z "$release_id" ]; then
+            echo "Failed to create release:"
+            echo "$response"
+            exit 1
+          fi
+          
+          # Upload the APK as a release asset
+          curl -s -X POST \
+            -H "Authorization: token $GH_TOKEN" \
+            -H "Content-Type: application/octet-stream" \
+            "https://uploads.github.com/repos/${{ github.repository }}/releases/$release_id/assets?name=app-debug.apk" \
+            --data-binary @android/app/build/outputs/apk/debug/app-debug.apk
+          
+          echo "Release created: $version"
+          echo "Release URL: https://github.com/${{ github.repository }}/releases/tag/$version"
