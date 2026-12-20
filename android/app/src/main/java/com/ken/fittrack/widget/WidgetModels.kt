@@ -25,16 +25,26 @@ object WidgetModels {
      * recently used first, each carrying its most recent set details.
      * Pure function so it is unit-testable without a network.
      */
-    fun build(workouts: List<WorkoutSet>): List<WidgetEntry> {
+    fun build(workouts: List<WorkoutSet>): List<WidgetEntry> =
+        latestByExercise(workouts).values
+            .sortedWith(compareByDescending<WidgetEntry> { it.lastDate }.thenBy { it.name })
+            .take(MAX_ENTRIES)
+
+    /**
+     * The most recent set of *every* exercise in the history (no cap) —
+     * backs both the widget's recent list and the log form's prefill, so
+     * picking an exercise you haven't logged in a while still starts from
+     * its real last-used weight/reps/sets.
+     */
+    fun latestByExercise(workouts: List<WorkoutSet>): Map<String, WidgetEntry> {
         val best = HashMap<String, WorkoutSet>()
         for (w in workouts) {
             val cur = best[w.exercise]
             if (cur == null || isMoreRecent(w, cur)) best[w.exercise] = w
         }
-        return best.values
-            .sortedWith(compareByDescending<WorkoutSet> { it.date }.thenBy { it.exercise })
-            .take(MAX_ENTRIES)
-            .map { WidgetEntry(it.exercise, it.weight, it.reps, it.sets, it.date) }
+        return best.mapValues { (_, w) ->
+            WidgetEntry(w.exercise, w.weight, w.reps, w.sets, w.date)
+        }
     }
 
     /**
