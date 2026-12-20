@@ -427,7 +427,7 @@ function BodyCompTab() {
 }
 
 /* ─── Routines Tab ─── */
-function RoutinesTab() {
+export function RoutinesTab() {
   const [routines, setRoutines] = useState([])
   const [exercises, setExercises] = useState([])
   const [form, setForm] = useState({ name: '', exercises: [] })
@@ -455,11 +455,13 @@ function RoutinesTab() {
   }
 
   const addExerciseToRoutine = (exerciseId) => {
-    const ex = exercises.find(e => e.id === exerciseId)
-    if (ex && !selectedExercises.find(se => se.exercise === exerciseId)) {
+    // <select> values arrive as strings; compare against the numeric library id.
+    const id = Number(exerciseId)
+    const ex = exercises.find(e => e.id === id)
+    if (ex && !selectedExercises.find(se => Number(se.exercise) === id)) {
       setSelectedExercises([...selectedExercises, {
         id: null,
-        exercise: exerciseId,
+        exercise: id,
         weight: '',
         reps: '',
         sets: '1',
@@ -521,7 +523,7 @@ function RoutinesTab() {
           <h4>Exercises</h4>
           {selectedExercises.map((ex, idx) => (
             <div key={idx} className="routine-exercise-row">
-              <select value={ex.exercise || ''} onChange={e => updateExercise_field(idx, 'exercise', e.target.value)} required>
+              <select value={ex.exercise || ''} onChange={e => updateExercise_field(idx, 'exercise', e.target.value === '' ? '' : Number(e.target.value))} required>
                 <option value="">Select exercise...</option>
                 {exercises.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
               </select>
