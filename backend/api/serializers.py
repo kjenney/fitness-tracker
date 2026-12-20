@@ -31,12 +31,16 @@ class BodyCompSerializer(serializers.ModelSerializer):
 
 
 class RoutineExerciseSerializer(serializers.ModelSerializer):
+    # Writable so RoutineSerializer.update can match incoming rows to
+    # existing ones by id (update-in-place instead of delete + recreate on
+    # every save). null = a brand-new row. DRF would otherwise auto-make the
+    # AutoField pk read-only.
+    id = serializers.IntegerField(required=False, allow_null=True)
     exercise_name = serializers.CharField(source='exercise.name', read_only=True)
 
     class Meta:
         model = RoutineExercise
         fields = ["id", "exercise", "exercise_name", "weight", "reps", "sets", "notes"]
-        read_only_fields = ["id"]
 
 
 class RoutineSerializer(serializers.ModelSerializer):
@@ -51,6 +55,7 @@ class RoutineSerializer(serializers.ModelSerializer):
         exercises_data = validated_data.pop('exercises', [])
         routine = Routine.objects.create(**validated_data)
         for exercise_data in exercises_data:
+            exercise_data.pop("id", None)  # a brand-new routine gets fresh rows
             RoutineExercise.objects.create(routine=routine, **exercise_data)
         return routine
 
@@ -62,9 +67,10 @@ class RoutineSerializer(serializers.ModelSerializer):
         existing_exercises = {e.id: e for e in instance.exercises.all()}
         new_exercises = []
         for exercise_data in exercises_data:
-            if exercise_data.get('id') in existing_exercises:
+            row_id = exercise_data.pop("id", None)
+            if row_id in existing_exercises:
                 # Update existing
-                ex = existing_exercises.pop(exercise_data['id'])
+                ex = existing_exercises.pop(row_id)
                 ex.exercise = exercise_data.get('exercise', ex.exercise)
                 ex.weight = exercise_data.get('weight', ex.weight)
                 ex.reps = exercise_data.get('reps', ex.reps)

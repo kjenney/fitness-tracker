@@ -489,12 +489,8 @@ export function RoutinesTab() {
       setFormError('Pick an exercise for every row, or remove the empty one.')
       return
     }
-    const chosenNames = rows.map(row => exercises.find(ex => ex.id === Number(row.exercise))?.name || `exercise #${row.exercise}`)
-    const dup = chosenNames.findIndex((n, i) => chosenNames.indexOf(n) !== i)
-    if (dup !== -1) {
-      setFormError(`"${chosenNames[dup]}" is listed twice — change or remove the duplicate row.`)
-      return
-    }
+    // The same exercise may legitimately sit in two rows (e.g. band work at
+    // two different default weights), so don't reject duplicates.
     const payload = {
       name: name.trim(),
       exercises: rows.map(row => ({
