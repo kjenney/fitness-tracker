@@ -31,6 +31,13 @@ android {
     buildFeatures {
         viewBinding true
     }
+    // Name the APK fitness-tracker.apk instead of the default app-debug.apk,
+    // so CI build artifacts and release assets share one recognizable name.
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            output.outputFileName = "fitness-tracker.apk"
+        }
+    }
 }
 
 dependencies {
