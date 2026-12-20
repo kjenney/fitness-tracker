@@ -430,82 +430,90 @@ function BodyCompTab() {
 export function RoutinesTab() {
   const [routines, setRoutines] = useState([])
   const [exercises, setExercises] = useState([])
-  const [form, setForm] = useState({ name: '', exercises: [] })
-  const [editing, setEditing] = useState(null)
-  const [showExerciseModal, setShowExerciseModal] = useState(false)
-  const [selectedExercises, setSelectedExercises] = useState([])
+  const [name, setName] = useState('')
+  const [editing, setEditing] = useState(null) // routine being edited, or null when creating
+  const [rows, setRows] = useState([]) // inline exercise rows: { id, exercise, weight, reps, sets, notes }
+  const [formError, setFormError] = useState('')
 
   useEffect(() => {
     api.routines.list().then(setRoutines).catch(() => {})
     api.exercises().then(setExercises).catch(() => {})
   }, [])
 
-  const openCreate = () => {
-    setForm({ name: '', exercises: [] })
-    setSelectedExercises([])
-    setEditing(null)
-    setShowExerciseModal(false)
+  // "Add Exercise" appends an empty row inline; its own controls fill it in,
+  // exactly like the rows loaded from a saved routine.
+  const addExerciseRow = () => {
+    setRows([...rows, { id: null, exercise: '', weight: '', reps: '', sets: '1', notes: '' }])
+    setFormError('')
+  }
+
+  const removeRow = (index) => {
+    setRows(rows.filter((_, i) => i !== index))
+    setFormError('')
+  }
+
+  const setRowField = (index, field, value) => {
+    setRows(rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
+    setFormError('')
   }
 
   const openEdit = (routine) => {
-    setForm({ name: routine.name, exercises: routine.exercises || [] })
-    setSelectedExercises(routine.exercises || [])
+    setName(routine.name)
+    setRows((routine.exercises || []).map(ex => ({
+      id: ex.id,
+      exercise: ex.exercise ?? '',
+      weight: ex.weight ?? '',
+      reps: ex.reps ?? '',
+      sets: String(ex.sets ?? 1),
+      notes: ex.notes || '',
+    })))
     setEditing(routine)
-    setShowExerciseModal(false)
+    setFormError('')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const addExerciseToRoutine = (exerciseId) => {
-    // <select> values arrive as strings; compare against the numeric library id.
-    const id = Number(exerciseId)
-    const ex = exercises.find(e => e.id === id)
-    if (ex && !selectedExercises.find(se => Number(se.exercise) === id)) {
-      setSelectedExercises([...selectedExercises, {
-        id: null,
-        exercise: id,
-        weight: '',
-        reps: '',
-        sets: '1',
-        notes: ''
-      }])
-    }
-  }
-
-  const removeExerciseFromRoutine = (index) => {
-    setSelectedExercises(selectedExercises.filter((_, i) => i !== index))
-  }
-
-  const updateExercise_field = (index, field, value) => {
-    const newExercises = [...selectedExercises]
-    newExercises[index] = { ...newExercises[index], [field]: value }
-    setSelectedExercises(newExercises)
+  const resetForm = () => {
+    setName('')
+    setRows([])
+    setEditing(null)
+    setFormError('')
   }
 
   const submit = (e) => {
     e.preventDefault()
+    if (!name.trim()) {
+      setFormError('Name the routine first.')
+      return
+    }
+    if (rows.some(row => row.exercise === '' || row.exercise == null)) {
+      setFormError('Pick an exercise for every row, or remove the empty one.')
+      return
+    }
+    const chosenNames = rows.map(row => exercises.find(ex => ex.id === Number(row.exercise))?.name || `exercise #${row.exercise}`)
+    const dup = chosenNames.findIndex((n, i) => chosenNames.indexOf(n) !== i)
+    if (dup !== -1) {
+      setFormError(`"${chosenNames[dup]}" is listed twice — change or remove the duplicate row.`)
+      return
+    }
     const payload = {
-      name: form.name,
-      exercises: selectedExercises.map(ex => ({
-        id: ex.id,
-        exercise: ex.exercise,
-        weight: ex.weight ? +ex.weight : null,
-        reps: ex.reps ? +ex.reps : null,
-        sets: ex.sets ? +ex.sets : 1,
-        notes: ex.notes || ''
-      }))
+      name: name.trim(),
+      exercises: rows.map(row => ({
+        id: row.id,
+        exercise: Number(row.exercise),
+        weight: row.weight === '' ? null : +row.weight,
+        reps: row.reps === '' ? null : +row.reps,
+        sets: row.sets === '' ? 1 : +row.sets,
+        notes: row.notes || '',
+      })),
+    }
+    const done = () => {
+      resetForm()
+      api.routines.list().then(setRoutines)
     }
     if (editing) {
-      api.routines.update(editing.id, payload).then(() => {
-        setEditing(null)
-        setForm({ name: '', exercises: [] })
-        setSelectedExercises([])
-        api.routines.list().then(setRoutines)
-      })
+      api.routines.update(editing.id, payload).then(done)
     } else {
-      api.routines.create(payload).then(() => {
-        setForm({ name: '', exercises: [] })
-        setSelectedExercises([])
-        api.routines.list().then(setRoutines)
-      })
+      api.routines.create(payload).then(done)
     }
   }
 
@@ -515,41 +523,36 @@ export function RoutinesTab() {
 
   return (
     <div>
-      <h2>Routines</h2>
+      <h2>{editing ? `Edit Routine — ${editing.name}` : 'Routines'}</h2>
       <form className="form" onSubmit={submit}>
-        <input type="text" placeholder="Routine name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required />
+        <input type="text" placeholder="Routine name" value={name} onChange={e => { setName(e.target.value); setFormError('') }} required />
 
         <div className="routine-exercises">
           <h4>Exercises</h4>
-          {selectedExercises.map((ex, idx) => (
+          {rows.map((row, idx) => (
             <div key={idx} className="routine-exercise-row">
-              <select value={ex.exercise || ''} onChange={e => updateExercise_field(idx, 'exercise', e.target.value === '' ? '' : Number(e.target.value))} required>
+              <select
+                value={row.exercise}
+                onChange={e => setRowField(idx, 'exercise', e.target.value === '' ? '' : Number(e.target.value))}
+              >
                 <option value="">Select exercise...</option>
                 {exercises.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
               </select>
-              <input type="number" placeholder="Weight (lb)" min="0" step="5" value={ex.weight || ''} onChange={e => updateExercise_field(idx, 'weight', e.target.value)} />
-              <input type="number" placeholder="Reps" min="0" value={ex.reps || ''} onChange={e => updateExercise_field(idx, 'reps', e.target.value)} />
-              <input type="number" placeholder="Sets" min="1" value={ex.sets || '1'} onChange={e => updateExercise_field(idx, 'sets', e.target.value)} />
-              <input type="text" placeholder="Notes" value={ex.notes || ''} onChange={e => updateExercise_field(idx, 'notes', e.target.value)} />
-              <button type="button" className="btn-sm" onClick={() => removeExerciseFromRoutine(idx)}>×</button>
+              <input type="number" placeholder="Weight (lb)" min="0" step="5" value={row.weight} onChange={e => setRowField(idx, 'weight', e.target.value)} />
+              <input type="number" placeholder="Reps" min="0" value={row.reps} onChange={e => setRowField(idx, 'reps', e.target.value)} />
+              <input type="number" placeholder="Sets" min="1" value={row.sets} onChange={e => setRowField(idx, 'sets', e.target.value)} />
+              <input type="text" placeholder="Notes" value={row.notes} onChange={e => setRowField(idx, 'notes', e.target.value)} />
+              <button type="button" className="btn-sm" title="Remove exercise" onClick={() => removeRow(idx)}>×</button>
             </div>
           ))}
-          <button type="button" onClick={() => setShowExerciseModal(true)}>Add Exercise</button>
+          {rows.length === 0 && <p className="muted">No exercises yet — add one below.</p>}
+          <button type="button" onClick={addExerciseRow}>Add Exercise</button>
         </div>
 
+        {formError && <p className="form-error">{formError}</p>}
         <button type="submit">{editing ? 'Save' : 'Create'} Routine</button>
+        {editing && <button type="button" onClick={resetForm}>Cancel</button>}
       </form>
-
-      {showExerciseModal && (
-        <div className="modal">
-          <h3>Add Exercise</h3>
-          <select onChange={e => { addExerciseToRoutine(e.target.value); e.target.value = ''; }}>
-            <option value="">Select exercise...</option>
-            {exercises.map(ex => <option key={ex.id} value={ex.id}>{ex.name}</option>)}
-          </select>
-          <button onClick={() => setShowExerciseModal(false)}>Close</button>
-        </div>
-      )}
 
       <h3 className="section-title">Saved Routines</h3>
       <table className="table">
