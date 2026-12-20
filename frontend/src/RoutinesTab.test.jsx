@@ -21,6 +21,7 @@ vi.mock('./api.js', () => ({
 const EXERCISES = [
   { id: 1, name: 'Barbell Squat' },
   { id: 2, name: 'Flat Bench Press' },
+  { id: 3, name: 'Exercise Band Curl' },
 ]
 
 // Shape GET /api/routines/ returns for a saved routine.
@@ -29,6 +30,17 @@ const SAVED_ROUTINE = {
   name: 'Push Day',
   exercises: [
     { id: 31, exercise: 2, exercise_name: 'Flat Bench Press', weight: 135, reps: 5, sets: 3, notes: 'belt' },
+  ],
+}
+
+// A routine that lists the same exercise twice on purpose (e.g. band curls
+// at two default weights). Saving it must not be rejected.
+const ARM_DAY = {
+  id: 9,
+  name: 'Arm Day',
+  exercises: [
+    { id: 51, exercise: 3, exercise_name: 'Exercise Band Curl', weight: 30, reps: 12, sets: 3, notes: '' },
+    { id: 52, exercise: 3, exercise_name: 'Exercise Band Curl', weight: 40, reps: 10, sets: 3, notes: '' },
   ],
 }
 
@@ -122,17 +134,24 @@ describe('Routines tab — Add Exercise (inline rows)', () => {
     expect(api.routines.create).not.toHaveBeenCalled()
   })
 
-  it('blocks submit when the same exercise sits in two rows', async () => {
+  it('allows the same exercise in two rows (e.g. band work at two weights)', async () => {
     const { container } = await renderTab()
     addExercise()
     addExercise()
     const [first, second] = rowsOf(container)
-    fireEvent.change(within(first).getByRole('combobox'), { target: { value: '1' } })
-    fireEvent.change(within(second).getByRole('combobox'), { target: { value: '1' } })
-    fireEvent.change(screen.getByPlaceholderText('Routine name'), { target: { value: 'Legs' } })
+    fireEvent.change(within(first).getByRole('combobox'), { target: { value: '3' } })
+    fireEvent.change(within(first).getByPlaceholderText('Weight (lb)'), { target: { value: '30' } })
+    fireEvent.change(within(second).getByRole('combobox'), { target: { value: '3' } })
+    fireEvent.change(within(second).getByPlaceholderText('Weight (lb)'), { target: { value: '40' } })
+    fireEvent.change(screen.getByPlaceholderText('Routine name'), { target: { value: 'Arm Day' } })
     fireEvent.submit(container.querySelector('form.form'))
-    await waitFor(() => expect(screen.getByText(/"Barbell Squat" is listed twice/i)).toBeTruthy())
-    expect(api.routines.create).not.toHaveBeenCalled()
+
+    await waitFor(() => expect(api.routines.create).toHaveBeenCalled())
+    const payload = api.routines.create.mock.calls[0][0]
+    expect(payload.exercises).toHaveLength(2)
+    expect(payload.exercises.map(e => e.exercise)).toEqual([3, 3])
+    expect(payload.exercises.map(e => e.weight)).toEqual([30, 40])
+    expect(screen.queryByText(/listed twice/)).toBeNull()
   })
 })
 
@@ -189,6 +208,27 @@ describe('Routines tab — Edit Routine', () => {
 
     await waitFor(() => expect(api.routines.update).toHaveBeenCalled())
     expect(api.routines.update.mock.calls[0][1].exercises).toEqual([])
+  })
+
+  it('saves a routine that lists the same exercise in two rows', async () => {
+    api.routines.list.mockResolvedValue([ARM_DAY])
+    const { container } = await renderTab()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await waitFor(() => expect(rowsOf(container)).toHaveLength(2))
+
+    // Save untouched — the duplicate band rows must survive.
+    fireEvent.submit(container.querySelector('form.form'))
+
+    await waitFor(() => expect(api.routines.update).toHaveBeenCalled())
+    const [id, payload] = api.routines.update.mock.calls[0]
+    expect(id).toBe(9)
+    expect(payload.name).toBe('Arm Day')
+    expect(payload.exercises).toEqual([
+      { id: 51, exercise: 3, weight: 30, reps: 12, sets: 3, notes: '' },
+      { id: 52, exercise: 3, weight: 40, reps: 10, sets: 3, notes: '' },
+    ])
+    expect(screen.queryByText(/listed twice/)).toBeNull()
   })
 
   it('Cancel drops back to create mode', async () => {

@@ -245,6 +245,56 @@ class RoutinePopulateTests(APITestCase):
         self.assertEqual(res.status_code, 404)
 
 
+class RoutineDuplicateExerciseTests(APITestCase):
+    """A routine may list the same exercise more than once — e.g. band curls
+    at two different default weights. The Routines edit/add UI used to reject
+    that on save; the API must accept it on both create and update."""
+
+    def setUp(self):
+        self.band_curl = Exercise.objects.create(name="Exercise Band Curl")
+
+    def _duplicate_rows(self):
+        return [
+            {"exercise": self.band_curl.id, "weight": 30, "reps": 12, "sets": 3, "notes": ""},
+            {"exercise": self.band_curl.id, "weight": 40, "reps": 10, "sets": 3, "notes": ""},
+        ]
+
+    def test_create_keeps_same_exercise_in_two_rows(self):
+        res = self.client.post(
+            "/api/routines/", {"name": "Arm Day", "exercises": self._duplicate_rows()}, format="json"
+        )
+        self.assertEqual(res.status_code, 201)
+        routine = Routine.objects.get(name="Arm Day")
+        self.assertEqual(routine.exercises.count(), 2)
+        # Ordered by id: the rows keep their distinct default weights.
+        self.assertEqual([rex.weight for rex in routine.exercises.all()], [30, 40])
+
+    def test_patch_keeps_same_exercise_in_two_rows(self):
+        routine = Routine.objects.create(name="Arm Day")
+        RoutineExercise.objects.create(routine=routine, exercise=self.band_curl, weight=30, reps=12, sets=3)
+        RoutineExercise.objects.create(routine=routine, exercise=self.band_curl, weight=40, reps=10, sets=3)
+
+        # The edit form sends every row back with its id (new rows: id None).
+        payload = {
+            "name": "Arm Day",
+            "exercises": [
+                {"id": rex.id, "exercise": self.band_curl.id, "weight": rex.weight, "reps": rex.reps, "sets": rex.sets, "notes": rex.notes}
+                for rex in routine.exercises.all()
+            ],
+        }
+        payload["exercises"][1]["weight"] = 45  # tweak the second row's default
+        ids_before = {rex.id for rex in routine.exercises.all()}
+
+        res = self.client.patch(f"/api/routines/{routine.id}/", payload, format="json")
+        self.assertEqual(res.status_code, 200)
+        routine.refresh_from_db()
+        rows = list(routine.exercises.all())  # ordered by id
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([rex.weight for rex in rows], [30, 45])
+        # Existing rows are updated in place — their ids must not churn.
+        self.assertEqual({rex.id for rex in rows}, ids_before)
+
+
 class WorkoutToRoutineTests(APITestCase):
     def setUp(self):
         self.today = date.today()
