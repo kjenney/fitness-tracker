@@ -54,6 +54,51 @@ data class BodyComp(
     val created_at: String?
 )
 
+data class RoutineExercise(
+    val id: Int,
+    val exercise: Int,
+    @SerializedName("exercise_name") val exerciseName: String,
+    val weight: Double?,
+    val reps: Int?,
+    val sets: Int,
+    val notes: String?
+)
+
+data class Routine(
+    val id: Int,
+    val name: String,
+    @SerializedName("created_at") val createdAt: String?,
+    val exercises: List<RoutineExercise>?
+)
+
+data class RoutineExerciseCreate(
+    /** Saved-row id when editing an existing row (null = brand-new row). The
+     *  backend matches on it to update in place; without it every save
+     *  deletes + recreates all rows. Mirrors the web client's payload. */
+    val id: Int? = null,
+    val exercise: Int,
+    val weight: Double?,
+    val reps: Int?,
+    val sets: Int,
+    val notes: String
+)
+
+data class RoutineCreate(
+    val name: String,
+    val exercises: List<RoutineExerciseCreate>
+)
+
+data class PopulateRequest(val date: String?)
+
+data class PopulateResult(
+    val routine: String,
+    val date: String,
+    val created: List<WorkoutSet>,
+    val skipped: List<String>
+)
+
+data class RoutineFromWorkouts(val name: String, val date: String)
+
 data class WorkoutCreate(
     val date: String,
     val exercise: String,

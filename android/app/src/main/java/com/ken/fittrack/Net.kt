@@ -1,5 +1,6 @@
 package com.ken.fittrack
 
+import com.google.gson.GsonBuilder
 import com.ken.fittrack.api.FitTrackApi
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -53,7 +54,11 @@ object Net {
     private fun buildApi(url: String): FitTrackApi = Retrofit.Builder()
         .baseUrl(url)
         .client(client)
-        .addConverterFactory(GsonConverterFactory.create())
+        // serializeNulls so cleared weight/reps (and brand-new-row ids) ship
+        // as explicit nulls, like the web client does: DRF's routine update
+        // treats a missing key as "keep the old value" but an explicit null
+        // as "clear it".
+        .addConverterFactory(GsonConverterFactory.create(GsonBuilder().serializeNulls().create()))
         .build()
         .create(FitTrackApi::class.java)
 }
