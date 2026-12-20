@@ -1,0 +1,42 @@
+name: Android Build
+
+# Builds the debug APK, but only on pushes to main (i.e. when PRs land).
+# PRs themselves are covered by tests.yml (unit tests only).
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Android (assembleDebug)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      # local.properties is machine-specific (sdk.dir); point it at the
+      # runner's preinstalled SDK instead of the committed path.
+      - name: Point local.properties at the runner SDK
+        run: echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > local.properties
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --console=plain
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
