@@ -3,5 +3,7 @@
     <string name="app_name">FitTrack</string>
     <string name="widget_title">Quick Log</string>
     <string name="widget_empty">Open FitTrack to log\n(no recent sets yet)</string>
-    <string name="widget_description">Quickly log your most recent lifts from the home screen.</string>
+    <string name="widget_description">Log recent lifts, pick any exercise, or start a routine from the home screen.</string>
+    <string name="widget_step_minus">\u2212</string>
+    <string name="widget_step_plus">+</string>
 </resources>

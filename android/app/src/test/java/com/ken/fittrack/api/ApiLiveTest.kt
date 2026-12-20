@@ -146,4 +146,53 @@ class ApiLiveTest {
 
         assertTrue(api.deleteRoutine(routine.id).isSuccessful)
     }
+
+    /**
+     * The Quick Log widget's two write paths, end to end: the log form's
+     * draft payload (bodyweight + "no reps recorded" ship as nulls) and
+     * "Start from routine" populating *today*. Everything it creates is
+     * deleted again, so it is safe against a real DB.
+     */
+    @Test
+    fun widgetFlow_draftLogAndStartFromRoutine_roundTrip() = runBlocking {
+        val api = buildRetrofit().create(FitTrackApi::class.java)
+        val exResp = runCatching { api.getExercises() }
+        if (exResp.isFailure) return@runBlocking // backend down
+        val exList = exResp.getOrNull()?.body() ?: emptyList()
+        if (exList.isEmpty()) return@runBlocking // nothing to build a routine from
+
+        val today = java.time.LocalDate.now().toString()
+
+        // 1. Log form: a never-logged exercise drafts to BW / no reps / 1 set.
+        val draft = com.ken.fittrack.widget.DraftEntry("Widget Test Set", null, 0, 1)
+        val created = api.createWorkout(draft.toWorkoutCreate(today))
+        assertTrue(created.isSuccessful)
+        val w = created.body()!!
+        assertNull(w.weight)
+        assertNull(w.reps)
+        assertEquals(1, w.sets)
+        api.deleteWorkout(w.id)
+
+        // 2. Start from routine: today gets seeded, then cleaned up.
+        val name = "Widget Test Routine ${System.currentTimeMillis()}"
+        val routineResp = api.createRoutine(
+            com.ken.fittrack.model.RoutineCreate(name, listOf(
+                com.ken.fittrack.model.RoutineExerciseCreate(
+                    exercise = exList[0].id, weight = 135.0, reps = 10, sets = 3, notes = ""
+                )
+            ))
+        )
+        assertTrue(routineResp.isSuccessful)
+        val routine = routineResp.body()!!
+
+        val pop = api.populateRoutine(routine.id, com.ken.fittrack.model.PopulateRequest(today))
+        assertTrue(pop.isSuccessful)
+        val popBody = pop.body()!!
+        assertEquals(name, popBody.routine)
+        assertEquals(today, popBody.date)
+        assertTrue(popBody.created.size + popBody.skipped.size >= 1)
+        for (entry in popBody.created) api.deleteWorkout(entry.id)
+
+        assertTrue(api.deleteRoutine(routine.id).isSuccessful)
+    }
 }

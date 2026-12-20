@@ -81,4 +81,29 @@ class WidgetModelsTest {
         // a (later date, no created_at) should win.
         assertEquals(200.0, out.first().lastWeight!!, 0.001)
     }
+
+    @Test
+    fun latestByExercise_returnsLatestPerExerciseUncapped() {
+        val input = listOf(
+            w("Bench", 185.0, 6, 4, "2026-11-10", "2026-11-10T09:00:00Z"),
+            w("Bench", 195.0, 5, 4, "2026-11-15", "2026-11-15T09:00:00Z"),
+            w("Squat", 225.0, 5, 3, "2026-11-12", "2026-11-12T09:00:00Z")
+        )
+        val map = WidgetModels.latestByExercise(input)
+        assertEquals(2, map.size)
+        // Bench keeps the newer set.
+        assertEquals(195.0, map["Bench"]!!.lastWeight!!, 0.001)
+        assertEquals("2026-11-15", map["Bench"]!!.lastDate)
+        assertEquals(225.0, map["Squat"]!!.lastWeight!!, 0.001)
+    }
+
+    @Test
+    fun latestByExercise_notCappedAtMaxEntries() {
+        // The log form prefills from any exercise, even beyond the widget's
+        // 5-entry recent list.
+        val input = (1..8).map { w("Ex$it", 100.0 + it, 5, 1, "2026-11-0$it", "2026-11-0${it}T00:00:00Z") }
+        assertEquals(8, WidgetModels.latestByExercise(input).size)
+        // …while build() still caps.
+        assertEquals(WidgetModels.MAX_ENTRIES, WidgetModels.build(input).size)
+    }
 }
