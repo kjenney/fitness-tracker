@@ -13,6 +13,7 @@ android {
         targetSdk 35
         versionCode 2
         versionName "1.1"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -30,6 +31,10 @@ android {
     }
     buildFeatures {
         viewBinding true
+    }
+    testOptions {
+        // Robolectric tests inflate the widget layouts (RemoteViews.apply).
+        unitTests.includeAndroidResources = true
     }
     // Name the APK fitness-tracker.apk instead of the default app-debug.apk,
     // so CI build artifacts and release assets share one recognizable name.
@@ -52,4 +57,8 @@ dependencies {
     implementation 'com.squareup.retrofit2:converter-gson:2.11.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    androidTestImplementation 'androidx.test:core:1.6.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
