@@ -131,6 +131,16 @@ tr.editing td { background: #12141c; }
 .progress-row { margin-bottom: 1rem; }
 .progress-row .progress-bar { margin: 0.25rem 0; }
 
+/* Routines tab — inline exercise rows (Add Exercise fills a row in place) */
+.routine-exercises { width: 100%; }
+.routine-exercises h4 { font-size: 0.9rem; color: var(--muted); margin-bottom: 0.5rem; }
+.routine-exercises > .muted { margin-bottom: 0.5rem; }
+.routine-exercise-row { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-bottom: 0.4rem; }
+.form-error { width: 100%; color: var(--bad); font-size: 0.85rem; }
+@media (max-width: 640px) {
+  .routine-exercise-row input, .routine-exercise-row select { width: 100%; }
+}
+
 h2 { font-size: 1.25rem; margin-bottom: 1rem; }
 
 /* Workout date row for "Create Routine" button */
