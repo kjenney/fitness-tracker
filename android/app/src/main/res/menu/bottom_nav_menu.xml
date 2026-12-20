@@ -16,4 +16,8 @@
         android:id="@+id/nav_bodycomp"
         android:icon="@drawable/ic_bodycomp"
         android:title="Body Comp" />
+    <item
+        android:id="@+id/nav_routines"
+        android:icon="@drawable/ic_routine"
+        android:title="Routines" />
 </menu>

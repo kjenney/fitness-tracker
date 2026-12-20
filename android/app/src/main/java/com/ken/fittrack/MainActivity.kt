@@ -10,6 +10,7 @@ import com.ken.fittrack.ui.DashboardFragment
 import com.ken.fittrack.ui.FoodFragment
 import com.ken.fittrack.ui.WorkoutFragment
 import com.ken.fittrack.ui.BodyCompFragment
+import com.ken.fittrack.ui.RoutinesFragment
 import com.google.android.material.bottomnavigation.BottomNavigationView
 
 class MainActivity : AppCompatActivity() {
@@ -37,11 +38,17 @@ class MainActivity : AppCompatActivity() {
                 R.id.nav_workout -> show(WorkoutFragment())
                 R.id.nav_food -> show(FoodFragment())
                 R.id.nav_bodycomp -> show(BodyCompFragment())
+                R.id.nav_routines -> show(RoutinesFragment())
                 else -> {}
             }
             true
         }
         if (savedInstanceState == null) nav.selectedItemId = R.id.nav_dashboard
+    }
+
+    /** Jump to the Routines tab (used after "Create Routine" from the Workout tab). */
+    fun showRoutinesTab() {
+        binding.bottomNav.selectedItemId = R.id.nav_routines
     }
 
     private fun show(fragment: Fragment) {

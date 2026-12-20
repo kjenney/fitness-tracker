@@ -1,5 +1,6 @@
 package com.ken.fittrack.ui
 
+import android.app.AlertDialog
 import android.os.Bundle
 import android.view.*
 import android.widget.*
@@ -7,8 +8,10 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.ken.fittrack.R
+import com.ken.fittrack.MainActivity
 import com.ken.fittrack.Net
+import com.ken.fittrack.R
+import com.ken.fittrack.api.ApiError
 import com.ken.fittrack.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,6 +21,7 @@ import java.time.LocalDate
 class WorkoutFragment : Fragment() {
 
     private var exercises: List<Exercise> = emptyList()
+    private var routines: List<Routine> = emptyList()
     private var entries: List<WorkoutSet> = emptyList()
     private var date: LocalDate = LocalDate.now()
 
@@ -33,8 +37,20 @@ class WorkoutFragment : Fragment() {
             loadEntries()
         }
         view.findViewById<Button>(R.id.btnAdd).setOnClickListener { submit(view) }
+        view.findViewById<Spinner>(R.id.spinnerRoutine).onItemSelectedListener =
+            object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, v: View?, position: Int, id: Long) {
+                    // Position 0 is the "Start from routine…" placeholder.
+                    if (position > 0 && position <= routines.size) {
+                        populateFromRoutine(routines[position - 1].id)
+                    }
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        view.findViewById<Button>(R.id.btnCreateRoutine).setOnClickListener { createRoutineDialog() }
         view.findViewById<TextView>(R.id.txtListTitle).text = "Logs for ${date.toString()}"
         loadExercises()
+        loadRoutines()
         loadEntries()
     }
 
@@ -52,6 +68,102 @@ class WorkoutFragment : Fragment() {
                 val names = mutableListOf("Select exercise…")
                 names.addAll(list.map { it.name })
                 spinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, names)
+            }
+        }
+    }
+
+    private fun loadRoutines() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                try {
+                    val resp = Net.api.getRoutines()
+                    if (resp.isSuccessful) resp.body() ?: emptyList() else emptyList()
+                } catch (e: Exception) { emptyList() }
+            }
+            routines = list
+            view?.post {
+                val spinner = view?.findViewById<Spinner>(R.id.spinnerRoutine) ?: return@post
+                val names = mutableListOf(
+                    if (list.isEmpty()) "Start from routine… (none yet)" else "Start from routine…"
+                )
+                names.addAll(list.map { it.name })
+                spinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, names)
+                spinner.isEnabled = list.isNotEmpty()
+            }
+        }
+    }
+
+    /** Seed the selected day's log from a routine (web: "Start from routine…"). */
+    private fun populateFromRoutine(routineId: Int) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    val resp = Net.api.populateRoutine(routineId, PopulateRequest(date.toString()))
+                    if (resp.isSuccessful) Pair(resp.body(), null as String?) else Pair(null, ApiError.message(resp))
+                } catch (e: Exception) {
+                    Pair(null, e.message)
+                }
+            }
+            val res = outcome.first
+            val err = outcome.second
+            if (err != null) {
+                showRoutineMsg("Failed to populate: $err")
+            } else if (res != null) {
+                val n = res.created.size
+                val s = res.skipped.size
+                val plural = if (n == 1) "" else "s"
+                val msg = when {
+                    n == 0 && s == 0 -> "\"${res.routine}\" has no exercises yet — add some on the Routines tab."
+                    n == 0 -> "Everything in \"${res.routine}\" is already logged for ${res.date}."
+                    s > 0 -> "Added $n exercise$plural from \"${res.routine}\" · skipped $s already logged."
+                    else -> "Added $n exercise$plural from \"${res.routine}\"."
+                }
+                showRoutineMsg(msg)
+                loadEntries()
+            }
+            // Reset to the placeholder so the same routine can be picked again.
+            view?.findViewById<Spinner>(R.id.spinnerRoutine)?.setSelection(0)
+        }
+    }
+
+    private fun showRoutineMsg(msg: String) {
+        view?.post {
+            val tv = view?.findViewById<TextView>(R.id.txtRoutineMsg) ?: return@post
+            tv.text = msg
+            tv.visibility = View.VISIBLE
+        }
+    }
+
+    /** Turn the selected day's log into a reusable routine (web: "Create Routine" modal). */
+    private fun createRoutineDialog() {
+        val input = EditText(requireContext())
+        input.setText("$date Workout")
+        AlertDialog.Builder(requireContext())
+            .setTitle("Create Routine")
+            .setMessage("Turn this day's workout log into a reusable routine.")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ -> createRoutineFromWorkouts(input.text.toString().trim()) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun createRoutineFromWorkouts(name: String) {
+        if (name.isEmpty()) {
+            Toast.makeText(requireContext(), "Enter a routine name", Toast.LENGTH_SHORT).show()
+            return
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            val err = withContext(Dispatchers.IO) {
+                try {
+                    val resp = Net.api.workoutsToRoutine(RoutineFromWorkouts(name, date.toString()))
+                    if (resp.isSuccessful) null else ApiError.message(resp)
+                } catch (e: Exception) { e.message }
+            }
+            if (err != null) {
+                Toast.makeText(requireContext(), "Failed to create routine: $err", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(requireContext(), "Routine \"$name\" created", Toast.LENGTH_SHORT).show()
+                (activity as? MainActivity)?.showRoutinesTab()
             }
         }
     }
