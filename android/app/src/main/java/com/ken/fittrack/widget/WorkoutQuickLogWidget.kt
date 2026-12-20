@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.RemoteViews
@@ -61,8 +62,13 @@ class WorkoutQuickLogWidget : AppWidgetProvider() {
                 ComponentName(context, WorkoutQuickLogWidget::class.java)
             )
             mgr.updateAppWidget(ids, buildViews(context))
-            // Re-query the list adapter so mode changes / steppers redraw rows.
-            if (ids.isNotEmpty()) mgr.notifyAppWidgetViewDataChanged(ids, R.id.widget_list)
+            // Legacy collection path only: re-query the service adapter so mode
+            // changes / steppers redraw rows. On API 31+ the rows ship eagerly
+            // with the RemoteViews (and notifyAppWidgetViewDataChanged is a
+            // no-op on API 36+, which is exactly why the eager path exists).
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && ids.isNotEmpty()) {
+                mgr.notifyAppWidgetViewDataChanged(ids, R.id.widget_list)
+            }
         }
 
         fun buildViews(context: Context): RemoteViews {
@@ -78,10 +84,33 @@ class WorkoutQuickLogWidget : AppWidgetProvider() {
             val today = WidgetCache.todaySets
             rv.setTextViewText(R.id.widget_today, if (today > 0) "$today today" else "")
 
-            val serviceIntent = Intent(context, WidgetAdapterService::class.java)
-            rv.setRemoteAdapter(R.id.widget_list, serviceIntent)
+            val rows = WidgetCache.rows()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                rv.setRemoteAdapter(R.id.widget_list, collectionItems(context, rows))
+            } else {
+                rv.setRemoteAdapter(
+                    R.id.widget_list, Intent(context, WidgetAdapterService::class.java)
+                )
+            }
             rv.setEmptyView(R.id.widget_list, R.id.widget_empty)
             return rv
+        }
+
+        /**
+         * API 31+: every row's RemoteViews built up front and shipped with each
+         * update, so the host never needs to re-query an adapter (which broke
+         * on API 36+). Item ids are positions with unstable semantics — a mode
+         * change rebinds every row.
+         */
+        fun collectionItems(
+            context: Context,
+            rows: List<WidgetRow>
+        ): RemoteViews.RemoteCollectionItems {
+            val builder = RemoteViews.RemoteCollectionItems.Builder()
+            rows.forEachIndexed { position, row ->
+                builder.addItem(position.toLong(), WidgetRowViews.build(context, row, position))
+            }
+            return builder.setHasStableIds(false).setViewTypeCount(2).build()
         }
 
         /** Toast from any thread — network results arrive off the main thread. */
