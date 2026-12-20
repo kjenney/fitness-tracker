@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingEnd="24dp"
+    android:paddingTop="12dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Backend URL"
+        android:textSize="13sp"
+        android:textColor="@color/textMuted" />
+
+    <EditText
+        android:id="@+id/editBaseUrl"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:hint="http://host:8000/"
+        android:inputType="textUri"
+        android:maxLines="1"
+        android:imeOptions="actionDone"
+        android:textSize="16sp"
+        android:textColor="@color/textPrimary" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Examples: Tailscale http://&lt;host&gt;.ts.net:8000/ · LAN http://192.168.0.100:8000/ · Emulator http://10.0.2.2:8000/"
+        android:textSize="12sp"
+        android:textColor="@color/textMuted" />
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnPresetDefault"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:padding="8dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="Default backend"
+            android:textSize="13sp"
+            android:textColor="@color/primary" />
+
+        <TextView
+            android:id="@+id/btnPresetEmulator"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:padding="8dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="Emulator"
+            android:textSize="13sp"
+            android:textColor="@color/primary" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/txtTestStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text=""
+        android:textSize="13sp"
+        android:textColor="@color/textPrimary" />
+</LinearLayout>
