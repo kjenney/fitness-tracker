@@ -123,7 +123,9 @@ class RoutinePopulateView(APIView):
     defaults to today). Creates one WorkoutSet per routine exercise using the
     routine's default weight/reps/sets/notes. Exercises that already have a
     log entry on the target date are skipped (so populating twice doesn't
-    duplicate). Returns the created entries and the skipped exercise names.
+    duplicate). A routine may list the same exercise more than once (e.g. band
+    work at two default weights) — every row is materialized, each with its
+    own defaults. Returns the created entries and the skipped exercise names.
     """
 
     def post(self, request, pk):
@@ -154,7 +156,10 @@ class RoutinePopulateView(APIView):
                     sets=rex.sets,
                     notes=rex.notes,
                 )
-                existing.add(ws.exercise)  # guard against dupes within one routine
+                # NB: don't add ws.exercise to `existing` here — a routine may
+                # legitimately list the same exercise twice (band work at two
+                # default weights), and each row gets its own entry. Re-runs
+                # stay idempotent because `existing` is loaded from the DB.
                 created.append(WorkoutSerializer(ws).data)
 
         return Response(

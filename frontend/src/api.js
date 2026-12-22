@@ -58,5 +58,10 @@ export const api = {
   },
 }
 
-export const todayStr = () => new Date().toISOString().slice(0, 10)
+// The device's LOCAL calendar day, zero-padded YYYY-MM-DD. Deliberately not
+// `toISOString()` (UTC): the Android app logs with the device-local date, and
+// after ~7pm Eastern a UTC-based "today" would roll over to tomorrow — the
+// web and Android tabs would then target different days for the same workout.
+export const todayStr = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 export const fmtDate = (iso) => new Date(iso + 'T00:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
