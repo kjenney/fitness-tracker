@@ -295,6 +295,52 @@ class RoutineDuplicateExerciseTests(APITestCase):
         self.assertEqual({rex.id for rex in rows}, ids_before)
 
 
+class RoutinePopulateDuplicateTests(APITestCase):
+    """Populate must materialize EVERY routine row — including a repeated
+    exercise (band work at two default weights). The old within-routine guard
+    dropped the second row and mislabeled it "skipped: already logged"."""
+
+    def setUp(self):
+        self.today = date.today()
+        self.band_curl = Exercise.objects.create(name="Exercise Band Curl")
+        self.routine = Routine.objects.create(name="Arm Day")
+        RoutineExercise.objects.create(routine=self.routine, exercise=self.band_curl, weight=30, reps=12, sets=3, notes="light")
+        RoutineExercise.objects.create(routine=self.routine, exercise=self.band_curl, weight=40, reps=10, sets=3, notes="heavy")
+
+    def _populate(self, **body):
+        return self.client.post(f"/api/routines/{self.routine.id}/populate/", body or {}, format="json")
+
+    def test_populate_creates_one_entry_per_row_with_its_own_defaults(self):
+        res = self._populate(date=self.today.isoformat())
+        self.assertEqual(res.status_code, 201)
+        data = res.json()
+        self.assertEqual(len(data["created"]), 2)
+        self.assertEqual(data["skipped"], [])
+        entries = list(WorkoutSet.objects.filter(date=self.today).order_by("id"))
+        self.assertEqual([(e.exercise, e.weight, e.notes) for e in entries], [
+            ("Exercise Band Curl", 30, "light"),
+            ("Exercise Band Curl", 40, "heavy"),
+        ])
+
+    def test_populate_of_duplicate_routine_stays_idempotent(self):
+        first = self._populate(date=self.today.isoformat())
+        self.assertEqual(len(first.json()["created"]), 2)
+        second = self._populate(date=self.today.isoformat())
+        self.assertEqual(second.json()["created"], [])
+        self.assertEqual(sorted(second.json()["skipped"]), ["Exercise Band Curl", "Exercise Band Curl"])
+        self.assertEqual(WorkoutSet.objects.filter(date=self.today).count(), 2)
+
+    def test_exercise_logged_before_populate_skips_every_row_by_name(self):
+        # Name-based skip (existing design): one manual band-curl log covers
+        # the exercise, so both routine rows are skipped.
+        WorkoutSet.objects.create(date=self.today, exercise="Exercise Band Curl", weight=50, reps=8, sets=1)
+        res = self._populate(date=self.today.isoformat())
+        data = res.json()
+        self.assertEqual(data["created"], [])
+        self.assertEqual(sorted(data["skipped"]), ["Exercise Band Curl", "Exercise Band Curl"])
+        self.assertEqual(WorkoutSet.objects.filter(date=self.today).count(), 1)
+
+
 class WorkoutToRoutineTests(APITestCase):
     def setUp(self):
         self.today = date.today()
