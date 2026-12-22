@@ -13,6 +13,7 @@ import com.ken.fittrack.model.RoutineFromWorkouts
 import com.ken.fittrack.model.Summary
 import com.ken.fittrack.model.WorkoutCreate
 import com.ken.fittrack.model.WorkoutSet
+import com.ken.fittrack.model.WorkoutUpdate
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -35,6 +36,11 @@ interface FitTrackApi {
 
     @POST("api/workouts/")
     suspend fun createWorkout(@Body body: WorkoutCreate): Response<WorkoutSet>
+
+    /** Edit a logged set (the Workout tab's tap-a-row dialog). Mirrors the
+     *  web client's `workouts.update` — same PATCH endpoint, same payload. */
+    @PATCH("api/workouts/{id}/")
+    suspend fun updateWorkout(@Path("id") id: Int, @Body body: WorkoutUpdate): Response<WorkoutSet>
 
     @DELETE("api/workouts/{id}/")
     suspend fun deleteWorkout(@Path("id") id: Int): Response<Unit>

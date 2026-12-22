@@ -86,6 +86,63 @@ class ApiLiveTest {
     }
 
     @Test
+    fun updateWorkout_patchesInPlaceAndClearsNulls() = runBlocking {
+        val api = buildRetrofit().create(FitTrackApi::class.java)
+        val resp = runCatching { api.getSummary() }
+        if (resp.isFailure) return@runBlocking // backend down
+
+        val created = api.createWorkout(
+            com.ken.fittrack.model.WorkoutCreate(
+                date = "2026-11-16",
+                exercise = "API Test Set",
+                weight = 100.0,
+                reps = 5,
+                sets = 1,
+                notes = "created by ApiLiveTest — safe to delete"
+            )
+        )
+        assertTrue(created.isSuccessful)
+        val w = created.body()!!
+
+        // The app's edit dialog sends the same PATCH the web row-edit form
+        // does: same id, same fields, updated values.
+        val patched = api.updateWorkout(
+            w.id,
+            com.ken.fittrack.model.WorkoutUpdate(
+                date = w.date,
+                exercise = "API Test Set",
+                weight = 185.0,
+                reps = 8,
+                sets = 4,
+                notes = "edited by ApiLiveTest"
+            )
+        )
+        assertTrue(patched.isSuccessful)
+        val p = patched.body()!!
+        assertEquals(w.id, p.id)
+        assertEquals(185.0, p.weight!!, 0.001)
+        assertEquals(8, p.reps)
+        assertEquals(4, p.sets)
+        assertEquals("edited by ApiLiveTest", p.notes)
+
+        // Clearing weight/reps ships explicit nulls (serializeNulls) and the
+        // stored values clear — same contract as the routines edit path.
+        val cleared = api.updateWorkout(
+            w.id,
+            com.ken.fittrack.model.WorkoutUpdate(
+                date = w.date, exercise = "API Test Set",
+                weight = null, reps = null, sets = 3, notes = ""
+            )
+        )
+        assertTrue(cleared.isSuccessful)
+        assertNull(cleared.body()!!.weight)
+        assertNull(cleared.body()!!.reps)
+        assertEquals(3, cleared.body()!!.sets)
+
+        assertTrue(api.deleteWorkout(w.id).isSuccessful)
+    }
+
+    @Test
     fun routines_createPopulateDelete_roundTrip() = runBlocking {
         val api = buildRetrofit().create(FitTrackApi::class.java)
         val exResp = runCatching { api.getExercises() }
