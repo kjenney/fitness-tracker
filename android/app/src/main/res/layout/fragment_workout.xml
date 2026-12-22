@@ -121,7 +121,7 @@
             android:textColor="@color/textMuted"
             android:layout_marginTop="8dp" />
 
-        <androidx.recyclerview.widget.RecyclerView
+        <com.ken.fittrack.ui.FullMeasureRecyclerView
             android:id="@+id/recyclerWorkouts"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
