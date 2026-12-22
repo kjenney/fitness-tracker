@@ -184,16 +184,82 @@ class WorkoutFragment : Fragment() {
     private fun renderList() {
         val rv = view?.findViewById<RecyclerView>(R.id.recyclerWorkouts) ?: return
         rv.layoutManager = LinearLayoutManager(requireContext())
-        rv.adapter = WorkoutAdapter(entries) { id ->
-            viewLifecycleOwner.lifecycleScope.launch {
-                withContext(Dispatchers.IO) {
-                    try { Net.api.deleteWorkout(id) } catch (e: Exception) {}
-                }
+        rv.adapter = WorkoutAdapter(entries) { w -> editSetDialog(w) }
+        view?.findViewById<TextView>(R.id.txtEmpty)?.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
+        rv.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /**
+     * Tap a logged set -> edit dialog (web: the inline row-edit form).
+     * Delete used to be the bare row tap; it now lives behind the dialog's
+     * Delete button. Validation errors keep the dialog open.
+     */
+    private fun editSetDialog(w: WorkoutSet) {
+        val dialogView = LayoutInflater.from(requireContext())
+            .inflate(R.layout.dialog_workout_edit, null)
+        val spinner = dialogView.findViewById<Spinner>(R.id.spDialogExercise)
+        val names = exercises.map { it.name }.toMutableList()
+        // The log's exercise is free text and may not be in the library
+        // (imports, older rows) — keep it selectable instead of silently
+        // renaming the row on save.
+        if (w.exercise !in names) names.add(0, w.exercise)
+        spinner.adapter = ArrayAdapter(requireContext(), android.R.layout.simple_spinner_dropdown_item, names)
+        spinner.setSelection(names.indexOf(w.exercise))
+        val editWeight = dialogView.findViewById<EditText>(R.id.etDialogWeight)
+        editWeight.setText(WorkoutEdit.formatWeight(w.weight))
+        dialogView.findViewById<EditText>(R.id.etDialogReps).setText(w.reps?.toString() ?: "")
+        dialogView.findViewById<EditText>(R.id.etDialogSets).setText(w.sets.toString())
+        dialogView.findViewById<EditText>(R.id.etDialogNotes).setText(w.notes ?: "")
+
+        val dialog = AlertDialog.Builder(requireContext())
+            .setTitle("Edit Set")
+            .setView(dialogView)
+            .setPositiveButton("Save", null) // listener wired below so bad input keeps it open
+            .setNeutralButton("Delete") { _, _ -> deleteSet(w.id) }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val (payload, err) = WorkoutEdit.parseUpdate(
+                w,
+                spinner.selectedItem?.toString() ?: "",
+                editWeight.text.toString(),
+                dialogView.findViewById<EditText>(R.id.etDialogReps).text.toString(),
+                dialogView.findViewById<EditText>(R.id.etDialogSets).text.toString(),
+                dialogView.findViewById<EditText>(R.id.etDialogNotes).text.toString()
+            )
+            if (payload == null) {
+                Toast.makeText(requireContext(), err, Toast.LENGTH_SHORT).show()
+            } else {
+                dialog.dismiss()
+                saveSetEdit(w.id, payload)
+            }
+        }
+    }
+
+    private fun saveSetEdit(id: Int, body: WorkoutUpdate) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val err = withContext(Dispatchers.IO) {
+                try {
+                    val resp = Net.api.updateWorkout(id, body)
+                    if (resp.isSuccessful) null else ApiError.message(resp)
+                } catch (e: Exception) { e.message }
+            }
+            if (err != null) {
+                Toast.makeText(requireContext(), "Failed to save: $err", Toast.LENGTH_LONG).show()
+            } else {
                 loadEntries()
             }
         }
-        view?.findViewById<TextView>(R.id.txtEmpty)?.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
-        rv.visibility = if (entries.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun deleteSet(id: Int) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                try { Net.api.deleteWorkout(id) } catch (e: Exception) {}
+            }
+            loadEntries()
+        }
     }
 
     private fun submit(root: View) {
@@ -228,7 +294,7 @@ class WorkoutFragment : Fragment() {
 
 class WorkoutAdapter(
     private val items: List<WorkoutSet>,
-    private val onDelete: (Int) -> Unit
+    private val onEdit: (WorkoutSet) -> Unit
 ) : RecyclerView.Adapter<WorkoutAdapter.VH>() {
 
     inner class VH(view: View) : RecyclerView.ViewHolder(view) {
@@ -249,7 +315,7 @@ class WorkoutAdapter(
             append(" (x${w.sets} sets)")
             if (!w.notes.isNullOrEmpty()) append(" — ${w.notes}")
         }
-        holder.itemView.setOnClickListener { onDelete(w.id) }
+        holder.itemView.setOnClickListener { onEdit(w) }
     }
 
     override fun getItemCount() = items.size
